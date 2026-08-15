@@ -1,0 +1,6 @@
+gradio
+openai
+python-dotenv
+beautifulsoup4
+selenium
+rich
