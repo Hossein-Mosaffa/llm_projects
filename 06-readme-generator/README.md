@@ -2,7 +2,7 @@
 
 Point it at a GitHub repository or a local folder and it writes a draft `README.md` based on the code that is actually there. It works in two LLM steps: one model call picks the files that explain the project, and a second call reads them and writes the README. You can use it from the terminal or from a Gradio web UI.
 
-<!-- TODO: add a screenshot or GIF of the Gradio UI here -->
+![README Generator demo](demo.gif)
 
 ## Features
 

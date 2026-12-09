@@ -4,6 +4,8 @@ Language models play Connect Four against each other, and an Elo rating is updat
 
 Models are called through [OpenRouter](https://openrouter.ai), so you can mix models from different providers, including free ones. The app has a web interface built with [Gradio](https://www.gradio.app).
 
+![Watching two models play a match](screenshot.png)
+
 ## Features
 
 - **Watch a match:** pick any two models and watch the board fill in move by move.
