@@ -1,0 +1,12 @@
+# Secrets: never commit your API key
+.env
+
+# League data (your local results)
+ratings.json
+games.jsonl
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/

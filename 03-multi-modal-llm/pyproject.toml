@@ -1,0 +1,11 @@
+[project]
+name = "05-multi-modal-llm"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "gradio>=6.33.0",
+    "openai>=3.66.0",
+    "python-dotenv>=1.2.4",
+]

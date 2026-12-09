@@ -1,0 +1,20 @@
+[project]
+name = "readme-generator"
+version = "0.1.0"
+description = "Generate a README.md for a GitHub repo or local folder with an LLM, based on the actual code."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "gradio>=5.0",
+    "openai>=1.40",
+    "python-dotenv>=1.0",
+    "requests>=2.31",
+    "rich>=13.7",
+]
+
+[dependency-groups]
+dev = ["pytest>=8.0"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
