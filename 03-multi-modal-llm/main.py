@@ -21,7 +21,7 @@ if not api_key:
 client = OpenAI(base_url="https://openrouter.ai/api/v1", api_key=api_key)
 
 # Free models on OpenRouter.
-CHAT_MODEL = "stealth/tinsel-alpha"        # free, supports tool calling
+CHAT_MODEL = "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"        # free, supports tool calling
 TTS_MODEL = "fish-audio/s3-pro:free"       # free text-to-speech
 
 # OpenRouter has no free image models; each image costs a little credit.
