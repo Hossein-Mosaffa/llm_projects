@@ -19,7 +19,7 @@ Most projects use [uv](https://docs.astral.sh/uv/) and call models through [Open
 ```bash
 cd <project-folder>
 uv sync
-echo "API_KEY=your_key_here" > .env
+echo "OPENROUTER_API_KEY=your_key_here" > .env   # project 07 also needs NANOGPT_API_KEY
 uv run main.py        # or app.py; some need arguments, see the project's README
 ```
 

@@ -2,7 +2,7 @@
 
 Ask questions about any GitHub repository or local codebase and get answers that cite the exact files and lines they come from, with clickable links to GitHub. It's a RAG (retrieval-augmented generation) system built for code: it splits files along functions and classes rather than fixed character counts, and combines vector search with keyword search so it finds code both by meaning and by exact name.
 
-<!-- TODO: add demo.gif here -->
+![Demo](demo.gif)
 
 ## Features
 
@@ -18,7 +18,8 @@ Ask questions about any GitHub repository or local codebase and get answers that
 ## Requirements
 
 - [uv](https://docs.astral.sh/uv/)
-- An [OpenRouter](https://openrouter.ai) API key (used for both the chat model and the embeddings)
+- A [NanoGPT](https://nano-gpt.com) API key for the chat model
+- An [OpenRouter](https://openrouter.ai) API key for the embeddings (not needed if you run embeddings locally)
 - Optional: a GitHub token for private repos or more than 60 GitHub API requests per hour
 
 ## Setup
@@ -26,13 +27,14 @@ Ask questions about any GitHub repository or local codebase and get answers that
 ```bash
 cd 07-chat-with-repo
 uv sync
-cp .env.example .env      # then add your OPENROUTER_API_KEY
+cp .env.example .env      # then add NANOGPT_API_KEY and OPENROUTER_API_KEY
 ```
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `OPENROUTER_API_KEY` | (required) | Chat model and embeddings |
-| `CHAT_MODEL` | `openai/gpt-4o-mini` | Model that rewrites questions and writes answers |
+| `NANOGPT_API_KEY` | (required) | Chat model |
+| `OPENROUTER_API_KEY` | (required unless `EMBEDDING_BACKEND=local`) | Embeddings |
+| `CHAT_MODEL` | `openai/gpt-4o-mini` | NanoGPT model that rewrites questions and writes answers |
 | `EMBEDDING_BACKEND` | `openrouter` | `openrouter`, or `local` for a model on your own CPU |
 | `EMBEDDING_MODEL` | `openai/text-embedding-3-small` | Embedding model (`all-MiniLM-L6-v2` is the local default) |
 | `GITHUB_TOKEN` | (none) | Private repos, higher GitHub rate limit |
@@ -69,18 +71,20 @@ Changing the embedding model creates a separate index, because vectors from diff
 `eval/questions.json` holds 15 questions about this repository's sibling projects, each with the file (and, where it matters, the function) that answers it. The script indexes the repo and reports, for each search mode, the MRR (1 if the right chunk ranks first, 1/2 if second, and so on) and Hit@5:
 
 ```bash
-uv run eval/run_eval.py                    # all three modes
-uv run eval/run_eval.py --verbose          # rank for every question
-uv run eval/run_eval.py --modes keyword    # no embeddings needed
+uv run eval/run_eval.py --repo ..                    # all three modes
+uv run eval/run_eval.py --repo .. --verbose          # rank for every question
+uv run eval/run_eval.py --repo .. --modes keyword    # no embeddings needed
 ```
+
+`--repo ..` reads your local copy. Without it, the files are fetched from GitHub, which can use up the 60 requests per hour allowed without a token. The question file is left out of the index, since it would match every question word for word. The evaluation index is rebuilt in memory on each run.
 
 | Mode | MRR | Hit@5 |
 |---|---|---|
-| Keyword (BM25) | 0.54 | 73% |
-| Vector | <!-- TODO --> | |
-| Hybrid | <!-- TODO --> | |
+| Keyword (BM25) | 0.53 | 73% |
+| Vector | 0.49 | 73% |
+| Hybrid | 0.53 | 80% |
 
-Keyword search misses questions worded differently from the code, such as "pages that need JavaScript" for a Selenium function; vector search is meant to catch those.
+Hybrid search puts a correct chunk in the top 5 for 12 of the 15 questions, against 11 for keyword or vector search alone. Its MRR is the same as keyword search. With only 15 questions, a difference of one is small, so treat these scores as a rough check rather than a benchmark.
 
 ## Tests
 
@@ -98,7 +102,7 @@ app.py           Gradio UI
 chunker.py       splits files into function, class, section or line-window chunks
 embeddings.py    OpenRouter or local sentence-transformers embeddings
 index.py         Chroma vector store, BM25, Reciprocal Rank Fusion, saved indexes
-chat.py          query rewriting, prompt with numbered excerpts, cited answers
+chat.py          NanoGPT client, query rewriting, prompt with numbered excerpts, cited answers
 sources.py       loads files from GitHub or a local folder, filters secrets and noise
 eval/            retrieval evaluation (questions + script)
 tests/           offline unit tests
