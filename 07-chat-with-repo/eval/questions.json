@@ -1,0 +1,20 @@
+{
+  "repo": "https://github.com/Hossein-Mosaffa/llm_projects",
+  "questions": [
+    {"q": "How is the Elo rating updated after a game?", "path": "05-connect-four-llm-league/elo.py", "symbol": "update_ratings"},
+    {"q": "How does the app read the chosen column number out of the model's reply?", "path": "05-connect-four-llm-league/players.py", "symbol": "parse_column"},
+    {"q": "How is four in a row detected on the board?", "path": "05-connect-four-llm-league/connect_four.py"},
+    {"q": "How are the leaderboard rows built and sorted?", "path": "05-connect-four-llm-league/league.py", "symbol": "leaderboard_rows"},
+    {"q": "Which files are never sent to the model because they might contain secrets?", "path": "06-readme-generator/sources.py"},
+    {"q": "What happens if the model returns invalid JSON when choosing which files to read?", "path": "06-readme-generator/llm.py", "symbol": "select_files"},
+    {"q": "How are GitHub URLs that point to a subfolder parsed?", "path": "06-readme-generator/sources.py", "symbol": "parse_github_url"},
+    {"q": "How does the README generator avoid overwriting an existing README?", "path": "06-readme-generator/main.py"},
+    {"q": "How are airline ticket prices looked up?", "path": "03-multi-modal-llm/main.py", "symbol": "get_ticket_price"},
+    {"q": "How is the spoken audio reply generated?", "path": "03-multi-modal-llm/main.py", "symbol": "talker"},
+    {"q": "How does the summarizer load pages that need JavaScript?", "path": "01-web-summarizer-gradio/content_extractor.py"},
+    {"q": "Where is page HTML turned into clean plain text?", "path": "01-web-summarizer-gradio/content_extractor.py", "symbol": "_clean_html_to_text"},
+    {"q": "How does the chatbot stream its reply token by token?", "path": "02-gradio-chatbot/main.py", "symbol": "respond"},
+    {"q": "Where are Whisper's long-form transcription settings defined?", "path": "04-persian-meeting-notes/persian_meeting_notes.ipynb"},
+    {"q": "Where is the Persian transcript cleaned up by the LLM?", "path": "04-persian-meeting-notes/persian_meeting_notes.ipynb"}
+  ]
+}
