@@ -40,10 +40,10 @@ You are given numbered excerpts from the repository. Rules:
 
 
 def make_client() -> OpenAI:
-    key = os.getenv("OPENROUTER_API_KEY")
+    key = os.getenv("NANOGPT_API_KEY")
     if not key:
-        raise RuntimeError("OPENROUTER_API_KEY is missing. Add it to .env.")
-    return OpenAI(base_url="https://openrouter.ai/api/v1", api_key=key)
+        raise RuntimeError("NANOGPT_API_KEY is missing. Add it to .env.")
+    return OpenAI(base_url="https://api.nano-gpt.com/api/v1", api_key=key)
 
 
 def rewrite_query(client: OpenAI, question: str, history: list[dict]) -> str:
