@@ -1,16 +1,21 @@
 """Tests that run offline: no API key, no model download."""
 
 import hashlib
+import io
 import math
+import tarfile
 import textwrap
 
 import chromadb
 import pytest
+import requests
 
+import chat
+import sources
 from chat import format_context, format_sources
 from chunker import MAX_CHUNK_LINES, chunk_file
-from index import build_index, collection_name, rrf, tokenize
-from sources import LocalRepo
+from index import build_index, collection_name, link_base, rrf, tokenize
+from sources import GitHubRepo, LocalRepo
 
 
 class FakeEmbedder:
@@ -174,3 +179,80 @@ def test_context_and_sources_formatting(indexed):
     src = format_sources(hits, index, answer="Invoices are created here [1].")
     assert src.splitlines()[0].startswith("- [1] `billing.py:1-3`")
     assert "(not cited)" in src
+
+
+# --------------------------------------------------------------------------- #
+# GitHub archives
+# --------------------------------------------------------------------------- #
+
+COMMIT = "a" * 40
+
+
+def fake_archive(files: dict[str, str]) -> bytes:
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz", format=tarfile.PAX_FORMAT,
+                      pax_headers={"comment": COMMIT}) as tar:
+        for path, text in files.items():
+            info = tarfile.TarInfo(f"demo-main/{path}")
+            info.size = len(text.encode())
+            tar.addfile(info, io.BytesIO(text.encode()))
+        link = tarfile.TarInfo("demo-main/link.py")
+        link.type, link.linkname = tarfile.SYMTYPE, "/etc/passwd"
+        tar.addfile(link)
+    return buf.getvalue()
+
+
+@pytest.fixture
+def github(monkeypatch):
+    """Serve a small archive instead of calling GitHub, and record the requests."""
+    calls = []
+
+    def get(url, headers=None, **kwargs):
+        calls.append((url, headers or {}))
+        resp = requests.Response()
+        resp.status_code = 200
+        resp.raw = io.BytesIO(fake_archive({
+            "app.py": "def a():\n    return 1\n", "src/b.py": "def b():\n    return 2\n",
+            ".env": "KEY=secret", "logo.png": "x"}))
+        return resp
+
+    monkeypatch.setattr(sources.requests, "get", get)
+    monkeypatch.setenv("GITHUB_TOKEN", "my-token")
+    return calls
+
+
+def test_archive_is_one_request_and_filtered(github):
+    repo = GitHubRepo("owner/demo", use_env_token=False)
+    assert [f.path for f in repo.files] == ["app.py", "src/b.py"]
+    assert repo.read("app.py").startswith("def a()") and repo.read(".env") is None
+    assert repo.commit == COMMIT and COMMIT in link_base(repo)
+    assert len(github) == 1 and "Authorization" not in github[0][1]
+
+
+def test_archive_subfolder_and_token(github):
+    repo = GitHubRepo("https://github.com/owner/demo/tree/main/src")
+    assert [f.path for f in repo.files] == ["b.py"]
+    assert github[0][1]["Authorization"] == "Bearer my-token"
+
+
+def test_archive_size_limit(github, monkeypatch):
+    monkeypatch.setattr(sources, "MAX_ARCHIVE_BYTES", 10)
+    with pytest.raises(RuntimeError, match="too large"):
+        GitHubRepo("owner/demo")
+
+
+def test_open_model_backend_needs_no_api(indexed, monkeypatch):
+    index, _ = indexed
+    monkeypatch.setattr(chat, "CHAT_BACKEND", "hf")
+    prompts = []
+
+    class FakeModel:
+        def stream(self, messages):
+            prompts.append(messages)
+            yield "Answer [1]."
+
+    history = [{"role": "user", "content": "What does hash_password do?"},
+               {"role": "assistant", "content": "It hashes."}]
+    hits, query, stream = chat.answer(FakeModel(), index, FakeEmbedder(), "where is it called?", history)
+    assert query == "What does hash_password do? where is it called?"
+    assert "".join(stream) == "Answer [1]." and len(prompts) == 1    # one model call per question

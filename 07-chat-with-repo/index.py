@@ -9,6 +9,7 @@ The two ranked lists are merged with Reciprocal Rank Fusion (RRF).
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -20,7 +21,8 @@ from rank_bm25 import BM25Okapi
 from chunker import Chunk, chunk_file
 
 INDEX_DIR = Path(__file__).parent / ".index"
-MAX_CHUNKS = 5_000        # guard against accidentally indexing a huge monorepo
+# Guard against accidentally indexing a huge monorepo. Lower on a Space, which embeds on its CPU.
+MAX_CHUNKS = int(os.getenv("MAX_CHUNKS", "1500" if os.getenv("SPACE_ID") else "5000"))
 CANDIDATES = 20           # results taken from each search before fusion
 RRF_K = 60                # standard constant from the RRF paper
 
@@ -30,10 +32,11 @@ RRF_K = 60                # standard constant from the RRF paper
 # --------------------------------------------------------------------------- #
 
 def repo_key(repo) -> str:
-    """A stable identifier for a repo source."""
+    """Identifies a repo source. GitHub repos include the commit, so new commits get a
+    new index and saved line numbers always match the code they link to."""
     if hasattr(repo, "owner"):
         sub = f"/{repo.subdir}" if repo.subdir else ""
-        return f"github:{repo.owner}/{repo.repo}@{repo.ref}{sub}"
+        return f"github:{repo.owner}/{repo.repo}@{repo.commit or repo.ref}{sub}"
     return f"local:{repo.root}"
 
 
@@ -42,7 +45,7 @@ def link_base(repo) -> str:
     if not hasattr(repo, "owner"):
         return ""
     sub = f"{repo.subdir}/" if repo.subdir else ""
-    return f"https://github.com/{repo.owner}/{repo.repo}/blob/{repo.ref}/{sub}"
+    return f"https://github.com/{repo.owner}/{repo.repo}/blob/{repo.commit or repo.ref}/{sub}"
 
 
 def collection_name(key: str, embedder_name: str) -> str:

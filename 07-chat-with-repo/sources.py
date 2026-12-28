@@ -1,7 +1,7 @@
 """Load a repository's file list and file contents.
 
 Two sources are supported:
-- GitHubRepo: a public (or, with GITHUB_TOKEN, private) repo read through the GitHub REST API.
+- GitHubRepo: a public (or, with GITHUB_TOKEN, private) repo downloaded as one archive.
 - LocalRepo:  a folder on disk.
 
 Both expose the same interface: `name`, `description`, `files` and `read(path)`.
@@ -14,6 +14,8 @@ from __future__ import annotations
 import json
 import os
 import re
+import tarfile
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote
@@ -21,7 +23,9 @@ from urllib.parse import quote
 import requests
 
 GITHUB_API = "https://api.github.com"
-REQUEST_TIMEOUT = 20
+REQUEST_TIMEOUT = 30
+MAX_ARCHIVE_BYTES = 150_000_000      # compressed download
+MAX_UNPACKED_BYTES = 1_000_000_000
 
 # Folders that never help describe a project.
 SKIP_DIRS = {
@@ -138,65 +142,79 @@ def parse_github_url(url: str) -> tuple[str, str, str | None, str | None]:
 
 
 class GitHubRepo:
-    def __init__(self, url: str, token: str | None = None):
+    """A repo downloaded as one .tar.gz archive.
+
+    Fetching files one by one through the REST API costs a request per file, and GitHub
+    allows only 60 an hour without a token. An archive is a single download, and without
+    a token it doesn't use the REST API at all. The archive is read in memory and never
+    extracted to disk, so paths inside it can't write anywhere.
+    """
+
+    def __init__(self, url: str, token: str | None = None, use_env_token: bool = True):
         self.owner, self.repo, ref, subdir = parse_github_url(url)
+        self.ref = ref or "HEAD"      # HEAD is the default branch
         self.subdir = (subdir or "").strip("/")
-        self.session = requests.Session()
-        self.session.headers["Accept"] = "application/vnd.github+json"
-        self.session.headers["X-GitHub-Api-Version"] = "2022-11-28"
-        token = token or os.getenv("GITHUB_TOKEN")
-        if token:
-            self.session.headers["Authorization"] = f"Bearer {token}"
-
-        info = self._get(f"/repos/{self.owner}/{self.repo}").json()
-        self.ref = ref or info["default_branch"]
-        self.description = info.get("description") or ""
+        self.description = ""
         self.name = self.repo if not self.subdir else f"{self.repo}/{self.subdir}"
-        self.truncated = False
-        self.files = self._list_files()
+        self.commit = ""              # filled in from the archive
+        self._data: dict[str, bytes] = {}
+        self._download(token or (os.getenv("GITHUB_TOKEN") if use_env_token else None))
+        self.files = [RepoFile(p, len(d)) for p, d in sorted(self._data.items())]
+        if not self.files:
+            where = f" in {self.subdir}/" if self.subdir else ""
+            raise RuntimeError(f"No readable text files found{where}.")
 
-    def _get(self, path: str, **kwargs) -> requests.Response:
-        resp = self.session.get(GITHUB_API + path, timeout=REQUEST_TIMEOUT, **kwargs)
-        if resp.status_code == 404:
-            raise RuntimeError(
-                f"GitHub returned 404 for {self.owner}/{self.repo}. Check the URL; "
-                "for a private repo, set GITHUB_TOKEN."
-            )
-        if resp.status_code == 403 and resp.headers.get("X-RateLimit-Remaining") == "0":
-            raise RuntimeError(
-                "GitHub API rate limit reached (60 requests/hour without a token). "
-                "Set GITHUB_TOKEN in .env to raise it."
-            )
-        resp.raise_for_status()
-        return resp
+    def _download(self, token: str | None) -> None:
+        ref = quote(self.ref, safe="")
+        headers = {}
+        if token:   # private repos need the API; this is still only one request
+            url = f"{GITHUB_API}/repos/{self.owner}/{self.repo}/tarball/{ref}"
+            headers["Authorization"] = f"Bearer {token}"
+        else:
+            url = f"https://codeload.github.com/{self.owner}/{self.repo}/tar.gz/{ref}"
 
-    def _list_files(self) -> list[RepoFile]:
-        tree = self._get(
-            f"/repos/{self.owner}/{self.repo}/git/trees/{quote(self.ref, safe='')}",
-            params={"recursive": "1"},
-        ).json()
-        self.truncated = bool(tree.get("truncated"))
+        with requests.get(url, headers=headers, stream=True, timeout=REQUEST_TIMEOUT) as resp:
+            if resp.status_code == 404:
+                raise RuntimeError(
+                    f"GitHub returned 404 for {self.owner}/{self.repo}. Check the URL and "
+                    "branch. Private repos need GITHUB_TOKEN."
+                )
+            resp.raise_for_status()
+            with tempfile.TemporaryFile() as tmp:
+                size = 0
+                for block in resp.iter_content(1 << 16):
+                    size += len(block)
+                    if size > MAX_ARCHIVE_BYTES:
+                        raise RuntimeError(
+                            f"Repo is too large (over {MAX_ARCHIVE_BYTES // 1_000_000} MB compressed).")
+                    tmp.write(block)
+                tmp.seek(0)
+                self._read_archive(tmp)
+
+    def _read_archive(self, fileobj) -> None:
         prefix = self.subdir + "/" if self.subdir else ""
-        files = []
-        for item in tree.get("tree", []):
-            if item.get("type") != "blob" or not item["path"].startswith(prefix):
-                continue
-            rel = item["path"][len(prefix):]
-            size = item.get("size", 0)
-            if not should_skip(rel, size):
-                files.append(RepoFile(rel, size))
-        return sorted(files, key=lambda f: f.path)
+        unpacked = 0
+        with tarfile.open(fileobj=fileobj, mode="r:gz") as tar:
+            for member in tar:
+                unpacked += member.size
+                if unpacked > MAX_UNPACKED_BYTES:   # also stops decompression bombs
+                    raise RuntimeError("Repo is too large once unpacked.")
+                if not member.isfile():             # skips folders and symlinks
+                    continue
+                path = member.name.partition("/")[2]   # drop the "repo-branch/" folder
+                if not path.startswith(prefix):
+                    continue
+                path = path[len(prefix):]
+                if path and not should_skip(path, member.size):
+                    self._data[path] = tar.extractfile(member).read()
+            # GitHub stores the commit hash in the archive header.
+            commit = tar.pax_headers.get("comment", "")
+        if re.fullmatch(r"[0-9a-f]{40}", commit):
+            self.commit = commit
 
     def read(self, path: str) -> str | None:
-        if should_skip(path):  # defence in depth: never fetch secrets
-            return None
-        full = f"{self.subdir}/{path}" if self.subdir else path
-        resp = self._get(
-            f"/repos/{self.owner}/{self.repo}/contents/{quote(full)}",
-            params={"ref": self.ref},
-            headers={"Accept": "application/vnd.github.raw"},
-        )
-        return decode(resp.content, path)
+        data = self._data.get(path)     # skipped files and secrets were never stored
+        return None if data is None else decode(data, path)
 
 
 # --------------------------------------------------------------------------- #
@@ -210,7 +228,6 @@ class LocalRepo:
             raise ValueError(f"Not a folder: {self.root}")
         self.name = self.root.name
         self.description = ""
-        self.truncated = False
         self.files = self._list_files()
 
     def _list_files(self) -> list[RepoFile]:

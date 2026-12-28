@@ -10,7 +10,7 @@ A collection of projects I built to practice LLM engineering and RAG. Each folde
 | 04 | [Persian Audio → Meeting Notes](04-persian-meeting-notes) | Whisper on Colab GPU, LLM clean-up of Persian transcripts, 4-bit Qwen, structured notes |
 | 05 | [Connect Four LLM League](05-connect-four-llm-league) | Comparing models on a reasoning task, JSON moves, Elo ratings |
 | 06 | [README Generator](06-readme-generator) | Two-step LLM pipeline, validated JSON output, CLI + Gradio, unit tests |
-| 07 | [Chat with a Repo](07-chat-with-repo) | RAG over code: structure-aware chunking, hybrid search (vectors + BM25), answers cited to file and line, retrieval evaluation |
+| 07 | [Chat with a Repo](07-chat-with-repo) ([live demo](https://huggingface.co/spaces/Hossein-Mosaffa/chat-with-repo)) | RAG over code: structure-aware chunking, hybrid search (vectors + BM25), answers cited to file and line, retrieval evaluation |
 
 ## Common setup
 

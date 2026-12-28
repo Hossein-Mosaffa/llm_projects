@@ -19,7 +19,10 @@ from index import Hit, RepoIndex
 
 load_dotenv(override=True)
 
+# "nanogpt" calls an API; "hf" runs an open Hugging Face model here (the default on a Space)
+CHAT_BACKEND = os.getenv("CHAT_BACKEND", "hf" if os.getenv("SPACE_ID") else "nanogpt").lower()
 CHAT_MODEL = os.getenv("CHAT_MODEL", "openai/gpt-4o-mini")
+MAX_EXCERPT_CHARS = 8_000   # minified files can have enormous lines
 HISTORY_MESSAGES = 6   # earlier messages sent along with each question
 
 REWRITE_SYSTEM = """\
@@ -39,17 +42,27 @@ You are given numbered excerpts from the repository. Rules:
 - Show short code snippets only when they help; keep the answer focused."""
 
 
-def make_client() -> OpenAI:
+def make_client():
+    if CHAT_BACKEND == "hf":
+        from local_llm import LocalChat   # imported only when needed: it loads the model
+        return LocalChat()
+    if CHAT_BACKEND != "nanogpt":
+        raise ValueError("CHAT_BACKEND must be 'nanogpt' or 'hf'")
     key = os.getenv("NANOGPT_API_KEY")
     if not key:
         raise RuntimeError("NANOGPT_API_KEY is missing. Add it to .env.")
     return OpenAI(base_url="https://api.nano-gpt.com/api/v1", api_key=key)
 
 
-def rewrite_query(client: OpenAI, question: str, history: list[dict]) -> str:
+def rewrite_query(client, question: str, history: list[dict]) -> str:
     """Make a follow-up question standalone. First questions are used as they are."""
     if not history:
         return question
+    if CHAT_BACKEND == "hf":
+        # A second model call would use up more of the visitor's GPU quota. Searching with
+        # the previous question as well is enough to tell what "it" refers to.
+        previous = [m["content"] for m in history if m["role"] == "user"]
+        return f"{previous[-1][:500]} {question}" if previous else question
     convo = "\n".join(f"{m['role']}: {m['content'][:500]}" for m in history[-HISTORY_MESSAGES:])
     try:
         r = client.chat.completions.create(
@@ -70,6 +83,8 @@ def format_context(hits: list[Hit]) -> str:
         if c.symbol:
             label += f" ({c.kind} {c.symbol})"
         body = f"{c.context}\n    ...\n{c.text}" if c.context else c.text
+        if len(body) > MAX_EXCERPT_CHARS:
+            body = body[:MAX_EXCERPT_CHARS] + "\n... (cut)"
         blocks.append(f"{label}\n```\n{body}\n```")
     return "\n\n".join(blocks)
 
@@ -90,7 +105,7 @@ def format_sources(hits: list[Hit], index: RepoIndex, answer: str = "") -> str:
     return "\n".join(f"- {line}" for line in lines)
 
 
-def answer(client: OpenAI, index: RepoIndex, embedder, question: str,
+def answer(client, index: RepoIndex, embedder, question: str,
            history: list[dict], k: int = 8) -> tuple[list[Hit], str, Iterator[str]]:
     """Returns (hits, search_query, stream of answer text chunks)."""
     query = rewrite_query(client, question, history)
@@ -100,6 +115,9 @@ def answer(client: OpenAI, index: RepoIndex, embedder, question: str,
     messages += [{"role": m["role"], "content": m["content"]} for m in history[-HISTORY_MESSAGES:]]
     messages.append({"role": "user", "content":
                      f"Excerpts:\n\n{format_context(hits)}\n\nQuestion: {question}"})
+
+    if CHAT_BACKEND == "hf":
+        return hits, query, client.stream(messages)
 
     def stream() -> Iterator[str]:
         resp = client.chat.completions.create(model=CHAT_MODEL, messages=messages,

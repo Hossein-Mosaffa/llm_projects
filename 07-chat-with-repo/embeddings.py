@@ -1,10 +1,10 @@
 """Turn text into vectors.
 
 Two backends, chosen with EMBEDDING_BACKEND in .env:
-- "openrouter" (default): an embedding model through OpenRouter's OpenAI-compatible API.
+- "openrouter" (default locally): an embedding model through OpenRouter's OpenAI-compatible API.
   Nothing to download; costs a fraction of a cent for a typical repo.
-- "local": a sentence-transformers model on your own CPU. Free, but downloads the model
-  from Hugging Face the first time. Install with: uv sync --extra local
+- "local" (default on a Hugging Face Space): a sentence-transformers model on the CPU. Free,
+  but downloads the model the first time. Install with: uv sync --extra local
 """
 
 from __future__ import annotations
@@ -47,7 +47,10 @@ class LocalEmbedder:
         except ImportError as e:
             raise RuntimeError("Local embeddings need: uv sync --extra local") from e
         self.model_name = model or os.getenv("EMBEDDING_MODEL", "all-MiniLM-L6-v2")
-        self.model = SentenceTransformer(self.model_name)
+        # ZeroGPU pretends a GPU is always there, but it only works inside @spaces.GPU
+        # functions, so on a Space the CPU has to be chosen explicitly.
+        device = "cpu" if os.getenv("SPACE_ID") else None
+        self.model = SentenceTransformer(self.model_name, device=device)
         self.name = f"local:{self.model_name}"
 
     def embed(self, texts: list[str]) -> list[list[float]]:
@@ -57,7 +60,8 @@ class LocalEmbedder:
 
 
 def make_embedder():
-    backend = os.getenv("EMBEDDING_BACKEND", "openrouter").lower()
+    default = "local" if os.getenv("SPACE_ID") else "openrouter"
+    backend = os.getenv("EMBEDDING_BACKEND", default).lower()
     if backend == "local":
         return LocalEmbedder()
     if backend == "openrouter":

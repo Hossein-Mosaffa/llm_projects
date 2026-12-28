@@ -67,8 +67,7 @@ def main() -> int:
     skipped = [m for m in messages if m.startswith("skipped ")]
     if skipped:     # scores on a partial index would be meaningless
         print(f"Error: {len(skipped)} of {len(repo.files)} files could not be read.\n"
-              f"First one: {skipped[0]}\n"
-              "To avoid GitHub's rate limit, pass a local copy with --repo.", file=sys.stderr)
+              f"First one: {skipped[0]}", file=sys.stderr)
         return 1
 
     print(f"{len(spec['questions'])} questions on {repo.name} ({len(index)} chunks)\n")
